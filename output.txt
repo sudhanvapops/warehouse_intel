@@ -1,0 +1,1605 @@
+====================================================================================================
+FILE: app.py
+====================================================================================================
+
+import streamlit as st
+import pandas as pd
+import sys, os
+sys.path.insert(0, os.path.dirname(__file__))
+
+from src.data_loader import load_data, get_summary_stats
+from src.inventory_optimizer import compute_inventory_metrics
+from src.forecasting import train_and_evaluate, forecast_future
+from src.clustering import segment_products
+from src.anomaly_detection import detect_anomalies
+
+# ── Page config ────────────────────────────────────────────────────────────────
+st.set_page_config(
+    page_title="Smart Warehouse Intelligence",
+    page_icon="🏭",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+# ── Global CSS ─────────────────────────────────────────────────────────────────
+st.markdown("""
+<style>
+[data-testid="stSidebar"] { background: #0f1117; }
+[data-testid="stSidebar"] * { color: #e0e0e0 !important; }
+.metric-card {
+    background: linear-gradient(135deg, #1a1f2e, #252b3b);
+    border: 1px solid #2d3548;
+    border-radius: 12px;
+    padding: 18px 22px;
+    text-align: center;
+}
+.metric-card h3 { font-size: 2rem; margin: 0; color: #4f9dff; }
+.metric-card p  { font-size: 0.85rem; margin: 0; color: #8892a4; letter-spacing: .5px; }
+.section-header {
+    font-size: 1.3rem; font-weight: 700;
+    color: #4f9dff; margin: 16px 0 8px;
+    border-bottom: 2px solid #2d3548; padding-bottom: 4px;
+}
+.alert-card {
+    border-left: 4px solid #ff4b4b;
+    background: #1e1212; border-radius: 6px;
+    padding: 12px 16px; margin: 6px 0;
+}
+.stTabs [data-baseweb="tab"] { font-size: .95rem; }
+</style>
+""", unsafe_allow_html=True)
+
+
+# ── Load & cache all data ──────────────────────────────────────────────────────
+@st.cache_resource(show_spinner="Training models…")
+def get_all_models(df):
+    return train_and_evaluate(df)
+
+
+df = load_data()
+stats = get_summary_stats(df)
+inv_metrics = compute_inventory_metrics(df)
+anomaly_df = detect_anomalies(df)
+segments = segment_products(df)
+forecast_results, trained_models, best_model_name, feature_cols = get_all_models(df)
+future_df = forecast_future(trained_models, best_model_name, df, feature_cols, days_ahead=30)
+
+# Store in session for pages
+st.session_state["df"] = df
+st.session_state["stats"] = stats
+st.session_state["inv_metrics"] = inv_metrics
+st.session_state["anomaly_df"] = anomaly_df
+st.session_state["segments"] = segments
+st.session_state["forecast_results"] = forecast_results
+st.session_state["trained_models"] = trained_models
+st.session_state["best_model_name"] = best_model_name
+st.session_state["feature_cols"] = feature_cols
+st.session_state["future_df"] = future_df
+
+# ── Sidebar navigation ─────────────────────────────────────────────────────────
+with st.sidebar:
+    st.markdown("## 🏭 Warehouse Intel")
+    st.markdown("---")
+    page = st.radio(
+        "Navigate",
+        ["📊 Dashboard",
+         "📦 Inventory Optimization",
+         "📈 Demand Forecasting",
+         "🔵 Product Segmentation",
+         "🚨 Anomaly Detection",
+         "⚙️ What-If Simulator",
+         "🤖 AI Assistant",
+         "📋 Executive Report"],
+        label_visibility="collapsed",
+    )
+    st.markdown("---")
+    st.caption("Dataset: 4,380 records · 4 Products · 3 Stores · Full Year 2024")
+    st.caption("Simulated: Current Stock, Lead Time")
+
+
+# ── Route pages ────────────────────────────────────────────────────────────────
+if page == "📊 Dashboard":
+    from pages import dashboard
+    dashboard.render(df, stats, anomaly_df)
+
+elif page == "📦 Inventory Optimization":
+    from pages import inventory
+    inventory.render(df, inv_metrics)
+
+elif page == "📈 Demand Forecasting":
+    from pages import forecasting
+    forecasting.render(df, forecast_results, best_model_name, future_df)
+
+elif page == "🔵 Product Segmentation":
+    from pages import segmentation
+    segmentation.render(df, segments)
+
+elif page == "🚨 Anomaly Detection":
+    from pages import anomalies
+    anomalies.render(anomaly_df)
+
+elif page == "⚙️ What-If Simulator":
+    from pages import simulator
+    simulator.render(df, inv_metrics)
+
+elif page == "🤖 AI Assistant":
+    from pages import assistant
+    assistant.render(df, inv_metrics, forecast_results, anomaly_df, segments)
+
+elif page == "📋 Executive Report":
+    from pages import report
+    report.render(df, stats, inv_metrics, forecast_results, anomaly_df, segments)
+
+
+====================================================================================================
+FILE: combine.py
+====================================================================================================
+
+from pathlib import Path
+
+# ==========================
+# USER INPUT
+# ==========================
+
+SOURCE_FOLDER = input("Enter the source folder path: ").strip()
+OUTPUT_FILE = input("Enter the output file path (e.g., C:\\combined.txt): ").strip()
+
+source = Path(SOURCE_FOLDER).resolve()
+output_path = Path(OUTPUT_FILE).resolve()
+
+# ==========================
+# FILE TYPES TO INCLUDE
+# ==========================
+
+EXTENSIONS = {
+    ".txt",
+    ".md",
+    ".py",
+    ".java",
+    ".kt",
+    ".kts",
+    ".js",
+    ".jsx",
+    ".ts",
+    ".tsx",
+    ".html",
+    ".css",
+    ".scss",
+    ".sass",
+    ".json",
+    ".xml",
+    ".yaml",
+    ".yml",
+    ".properties",
+    ".gradle",
+    ".sql",
+    ".c",
+    ".cpp",
+    ".cc",
+    ".h",
+    ".hpp",
+    ".cs",
+    ".go",
+    ".rs",
+    ".php",
+    ".rb",
+    ".swift",
+    ".dart",
+    ".sh",
+    ".bat",
+    ".ps1",
+    ".env",
+    ".gitignore"
+}
+
+# ==========================
+# FOLDERS TO IGNORE
+# ==========================
+
+IGNORE_DIRS = {
+    # Git
+    ".git",
+
+    # Node.js
+    "node_modules",
+    ".next",
+    ".npm",
+    ".pnpm-store",
+    ".turbo",
+
+    # React / Vite
+    "dist",
+    "build",
+    "coverage",
+
+    # Python
+    "__pycache__",
+    ".venv",
+    "venv",
+    "env",
+    ".pytest_cache",
+    ".mypy_cache",
+    "data"
+
+    # Java / Spring Boot
+    "target",
+    ".gradle",
+    "out",
+    "bin",
+
+    # Maven wrapper
+    ".mvn",
+
+    # IDEs
+    ".idea",
+    ".vscode",
+
+    # OS
+    ".DS_Store"
+}
+
+print("\nScanning files...\n")
+
+files_processed = 0
+files_skipped = 0
+
+with open(output_path, "w", encoding="utf-8") as outfile:
+
+    for file in sorted(source.rglob("*")):
+
+        # Skip ignored folders
+        if any(part in IGNORE_DIRS for part in file.parts):
+            continue
+
+        # Skip output file
+        if file.resolve() == output_path:
+            continue
+
+        # Skip non-files
+        if not file.is_file():
+            continue
+
+        # Skip unwanted extensions
+        if file.suffix.lower() not in EXTENSIONS:
+            continue
+
+        print(f"Reading: {file.relative_to(source)}")
+
+        outfile.write("=" * 100 + "\n")
+        outfile.write(f"FILE: {file.relative_to(source)}\n")
+        outfile.write("=" * 100 + "\n\n")
+
+        try:
+            with open(file, "r", encoding="utf-8") as infile:
+                outfile.write(infile.read())
+                files_processed += 1
+
+        except Exception as e:
+            outfile.write(f"[Could not read file: {e}]")
+            files_skipped += 1
+
+        outfile.write("\n\n")
+
+print("\n" + "=" * 50)
+print("Completed!")
+print("=" * 50)
+print(f"Files merged   : {files_processed}")
+print(f"Files skipped  : {files_skipped}")
+print(f"Output saved to: {output_path}")
+
+====================================================================================================
+FILE: pages\__init__.py
+====================================================================================================
+
+
+
+====================================================================================================
+FILE: pages\anomalies.py
+====================================================================================================
+
+import streamlit as st
+import plotly.express as px
+import plotly.graph_objects as go
+import pandas as pd
+
+
+TYPE_COLORS = {
+    "Demand Spike": "#ff6b6b",
+    "Demand Drop": "#ffd43b",
+    "Abnormal Pattern": "#cc5de8",
+    "Normal": "#4f9dff",
+}
+
+
+def render(anomaly_df):
+    st.markdown("# 🚨 Anomaly Detection")
+    st.markdown("Isolation Forest detects statistical outliers in demand, price, and promotion behavior.")
+    st.markdown("---")
+
+    total = len(anomaly_df)
+    n_anom = anomaly_df["is_anomaly"].sum()
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Total Records", total)
+    c2.metric("Anomalies", n_anom)
+    c3.metric("Anomaly Rate", f"{n_anom/total*100:.1f}%")
+    c4.metric("Normal Records", total - n_anom)
+
+    st.markdown("---")
+
+    # ── Type breakdown ─────────────────────────────────────────────────────────
+    anom_only = anomaly_df[anomaly_df["is_anomaly"]]
+    type_counts = anom_only["anomaly_type"].value_counts().reset_index()
+    type_counts.columns = ["Type", "Count"]
+
+    col_a, col_b = st.columns([1, 2])
+
+    fig_pie = px.pie(type_counts, names="Type", values="Count",
+                     title="Anomaly Type Distribution",
+                     color="Type",
+                     color_discrete_map={k: v for k, v in TYPE_COLORS.items() if k != "Normal"},
+                     template="plotly_dark")
+    fig_pie.update_layout(paper_bgcolor="#1a1f2e")
+    col_a.plotly_chart(fig_pie, use_container_width=True)
+
+    # ── Demand timeline with anomalies ─────────────────────────────────────────
+    normal = anomaly_df[~anomaly_df["is_anomaly"]]
+    fig_line = go.Figure()
+    fig_line.add_trace(go.Scatter(
+        x=normal["date"], y=normal["demand"],
+        mode="markers", name="Normal",
+        marker=dict(color="#4f9dff", size=3, opacity=0.4),
+    ))
+    for atype, color in TYPE_COLORS.items():
+        if atype == "Normal":
+            continue
+        subset = anom_only[anom_only["anomaly_type"] == atype]
+        if not subset.empty:
+            fig_line.add_trace(go.Scatter(
+                x=subset["date"], y=subset["demand"],
+                mode="markers", name=atype,
+                marker=dict(color=color, size=8, symbol="x"),
+            ))
+    fig_line.update_layout(
+        title="Demand Timeline with Anomalies Highlighted",
+        template="plotly_dark",
+        paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e",
+        legend=dict(orientation="h", y=1.1),
+    )
+    col_b.plotly_chart(fig_line, use_container_width=True)
+
+    # ── By product ─────────────────────────────────────────────────────────────
+    st.markdown("### Anomalies by Product")
+    by_prod = anom_only.groupby(["product_id","anomaly_type"]).size().reset_index(name="count")
+    fig_prod = px.bar(by_prod, x="product_id", y="count", color="anomaly_type",
+                      title="Anomaly Count by Product and Type",
+                      color_discrete_map={k: v for k, v in TYPE_COLORS.items() if k != "Normal"},
+                      template="plotly_dark")
+    fig_prod.update_layout(paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e")
+    st.plotly_chart(fig_prod, use_container_width=True)
+
+    # ── Alert cards ────────────────────────────────────────────────────────────
+    st.markdown("### 🔔 Recent Anomaly Alerts")
+    recent = anom_only.sort_values("date", ascending=False).head(8)
+    for _, row in recent.iterrows():
+        color = TYPE_COLORS.get(row.anomaly_type, "#888")
+        st.markdown(f"""
+<div style="border-left:4px solid {color}; background:#1a1a2e; border-radius:6px; padding:10px 14px; margin:4px 0">
+<b>{row.anomaly_type}</b> · {row.product_id} @ {row.store_id} · {str(row.date)[:10]} · Demand: <b>{row.demand}</b> · Price: {row.price:.2f} · Promo: {'Yes' if row.promotion else 'No'}
+</div>""", unsafe_allow_html=True)
+
+    with st.expander("📄 Full Anomaly Dataset"):
+        st.dataframe(anom_only[["date","store_id","product_id","demand","price","promotion","anomaly_type"]].sort_values("date", ascending=False),
+                     use_container_width=True)
+
+
+====================================================================================================
+FILE: pages\assistant.py
+====================================================================================================
+
+import streamlit as st
+import sys, os
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+from src.ai_assistant import rule_based_answer, build_context, ask_llm_api
+
+
+EXAMPLE_QUESTIONS = [
+    "Which products should be reordered?",
+    "Which products are risky?",
+    "What caused demand spikes?",
+    "Which are the top selling products?",
+    "How does promotion affect demand?",
+    "What is the product segmentation?",
+]
+
+
+def render(df, inv_metrics, forecast_results, anomaly_df, segments):
+    st.markdown("# 🤖 AI Inventory Assistant")
+    st.markdown("Ask natural language questions about your inventory. Powered by rule-based intelligence + optional LLM API.")
+    st.markdown("---")
+
+    # ── LLM config ─────────────────────────────────────────────────────────────
+    with st.expander("🔑 Connect LLM API (Optional)"):
+        provider = st.selectbox("Provider", ["Rule-Based (No API)","Grok"])
+        api_key = ""
+        if provider != "Rule-Based (No API)":
+            api_key = st.text_input("API Key", type="password", placeholder="Enter your API key…")
+        st.caption("Without an API key, the assistant uses smart rule-based responses from the dataset.")
+
+    context_str = build_context(df, inv_metrics, forecast_results, anomaly_df, segments)
+
+    # ── Chat history ───────────────────────────────────────────────────────────
+    if "chat_history" not in st.session_state:
+        st.session_state.chat_history = []
+
+    # Example question buttons
+    st.markdown("### 💡 Quick Questions")
+    cols = st.columns(3)
+    for i, q in enumerate(EXAMPLE_QUESTIONS):
+        if cols[i % 3].button(q, key=f"eq_{i}"):
+            st.session_state.pending_question = q
+
+    st.markdown("---")
+
+    # ── Chat interface ─────────────────────────────────────────────────────────
+    user_input = st.chat_input("Ask about inventory, demand, reorders, anomalies…")
+
+    if "pending_question" in st.session_state:
+        user_input = st.session_state.pop("pending_question")
+
+    if user_input:
+        st.session_state.chat_history.append({"role": "user", "content": user_input})
+
+        if provider == "Rule-Based (No API)":
+            answer = rule_based_answer(user_input, context_str, inv_metrics, anomaly_df, df, segments)
+        
+        elif provider == "Grok" and api_key:
+            answer = ask_llm_api(user_input, context_str, api_key, provider="grok")
+        else:
+            answer = rule_based_answer(user_input, context_str, inv_metrics, anomaly_df, df, segments)
+
+        st.session_state.chat_history.append({"role": "assistant", "content": answer})
+
+    # Render chat
+    for msg in st.session_state.chat_history:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+
+    if not st.session_state.chat_history:
+        st.info("👆 Click a Quick Question above or type your own question below!")
+
+    if st.session_state.chat_history:
+        if st.button("🗑️ Clear Chat"):
+            st.session_state.chat_history = []
+            st.rerun()
+
+
+====================================================================================================
+FILE: pages\dashboard.py
+====================================================================================================
+
+import streamlit as st
+import plotly.express as px
+import plotly.graph_objects as go
+import pandas as pd
+
+
+COLORS = ["#4f9dff", "#ff6b6b", "#51cf66", "#ffd43b", "#cc5de8"]
+
+
+def metric_card(col, label, value):
+    col.markdown(f"""
+    <div class="metric-card">
+        <h3>{value}</h3>
+        <p>{label}</p>
+    </div>""", unsafe_allow_html=True)
+
+
+def render(df, stats, anomaly_df):
+    st.markdown("# 📊 Inventory Analytics Dashboard")
+    st.markdown("Real-time demand insights across all products and stores.")
+    st.markdown("---")
+
+    # ── KPI Row ────────────────────────────────────────────────────────────────
+    c1, c2, c3, c4, c5, c6 = st.columns(6)
+    metric_card(c1, "Total Demand", f"{stats['total_demand']:,}")
+    metric_card(c2, "Products", stats['total_products'])
+    metric_card(c3, "Stores", stats['total_stores'])
+    metric_card(c4, "Avg Demand/Day", stats['avg_demand'])
+    metric_card(c5, "🏆 Top Product", stats['top_product'])
+    metric_card(c6, "🏪 Top Store", stats['top_store'])
+
+    st.markdown("<br>", unsafe_allow_html=True)
+
+    # ── Demand Trend ──────────────────────────────────────────────────────────
+    daily = df.groupby("date")["demand"].sum().reset_index()
+    fig_trend = px.area(
+        daily, x="date", y="demand",
+        title="📈 Total Demand Over Time",
+        color_discrete_sequence=["#4f9dff"],
+        template="plotly_dark",
+    )
+    fig_trend.update_layout(showlegend=False, paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e")
+    st.plotly_chart(fig_trend, use_container_width=True)
+
+    col_a, col_b = st.columns(2)
+
+    # ── Demand by Product ─────────────────────────────────────────────────────
+    by_prod = df.groupby("product_id")["demand"].sum().reset_index().sort_values("demand", ascending=False)
+    fig_prod = px.bar(
+        by_prod, x="product_id", y="demand",
+        title="📦 Total Demand by Product",
+        color="product_id", color_discrete_sequence=COLORS,
+        template="plotly_dark",
+    )
+    fig_prod.update_layout(showlegend=False, paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e")
+    col_a.plotly_chart(fig_prod, use_container_width=True)
+
+    # ── Demand by Store ───────────────────────────────────────────────────────
+    by_store = df.groupby("store_id")["demand"].sum().reset_index().sort_values("demand", ascending=False)
+    fig_store = px.bar(
+        by_store, x="store_id", y="demand",
+        title="🏪 Total Demand by Store",
+        color="store_id", color_discrete_sequence=COLORS[1:],
+        template="plotly_dark",
+    )
+    fig_store.update_layout(showlegend=False, paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e")
+    col_b.plotly_chart(fig_store, use_container_width=True)
+
+    # ── Promotion Impact ──────────────────────────────────────────────────────
+    st.markdown('<div class="section-header">🎯 Promotion Impact Analysis</div>', unsafe_allow_html=True)
+    c1, c2 = st.columns(2)
+
+    promo_avg = df.groupby(["product_id", "promotion"])["demand"].mean().reset_index()
+    promo_avg["promotion"] = promo_avg["promotion"].map({0: "No Promo", 1: "With Promo"})
+    fig_promo = px.bar(
+        promo_avg, x="product_id", y="demand", color="promotion",
+        barmode="group",
+        title="Average Demand: Promotion vs No Promotion",
+        color_discrete_map={"No Promo": "#4f9dff", "With Promo": "#ff6b6b"},
+        template="plotly_dark",
+    )
+    fig_promo.update_layout(paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e")
+    c1.plotly_chart(fig_promo, use_container_width=True)
+
+    # Monthly heatmap
+    df2 = df.copy()
+    df2["month"] = df2["date"].dt.strftime("%b")
+    df2["weekday"] = df2["date"].dt.day_name()
+    month_prod = df2.groupby(["month", "product_id"])["demand"].mean().reset_index()
+    pivot = month_prod.pivot(index="product_id", columns="month", values="demand")
+    month_order = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
+    pivot = pivot.reindex(columns=[m for m in month_order if m in pivot.columns])
+
+    fig_heat = go.Figure(data=go.Heatmap(
+        z=pivot.values, x=pivot.columns.tolist(), y=pivot.index.tolist(),
+        colorscale="Blues",
+    ))
+    fig_heat.update_layout(
+        title="Monthly Avg Demand Heatmap by Product",
+        template="plotly_dark",
+        paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e",
+    )
+    c2.plotly_chart(fig_heat, use_container_width=True)
+
+    # ── Anomaly highlight on trend ────────────────────────────────────────────
+    st.markdown('<div class="section-header">🚨 Anomaly Overview</div>', unsafe_allow_html=True)
+    anom_count = anomaly_df["is_anomaly"].sum()
+    st.info(f"**{anom_count} anomalies** detected across the dataset using Isolation Forest. Go to the Anomaly Detection page for details.")
+
+
+====================================================================================================
+FILE: pages\forecasting.py
+====================================================================================================
+
+import streamlit as st
+import plotly.express as px
+import plotly.graph_objects as go
+import pandas as pd
+
+
+def render(df, forecast_results, best_model_name, future_df):
+    st.markdown("# 📈 Demand Forecasting")
+    st.markdown("ML models trained on full-year 2024 data. Best model auto-selected by RMSE.")
+    st.markdown("---")
+
+    # ── Model comparison ───────────────────────────────────────────────────────
+    st.markdown("### 🏆 Model Performance Comparison")
+    results_df = pd.DataFrame(forecast_results).T.reset_index().rename(columns={"index": "Model"})
+    results_df["Best"] = results_df["Model"].apply(lambda m: "⭐ Best" if m == best_model_name else "")
+
+    c1, c2, c3 = st.columns([1.5, 1, 1])
+    c1.markdown(f"**Best Model:** `{best_model_name}`")
+    c2.metric("RMSE", forecast_results[best_model_name]["RMSE"])
+    c3.metric("R² Score", forecast_results[best_model_name]["R²"])
+
+    st.dataframe(
+        results_df[["Model", "RMSE", "MAE", "R²", "Best"]],
+        use_container_width=True, hide_index=True,
+    )
+
+    # ── Metric bar charts ──────────────────────────────────────────────────────
+    col_a, col_b = st.columns(2)
+    fig_rmse = px.bar(results_df, x="Model", y="RMSE", color="Model",
+                      title="RMSE by Model (lower = better)",
+                      color_discrete_sequence=["#4f9dff","#ff6b6b","#51cf66"],
+                      template="plotly_dark")
+    fig_rmse.update_layout(showlegend=False, paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e")
+    col_a.plotly_chart(fig_rmse, use_container_width=True)
+
+    fig_r2 = px.bar(results_df, x="Model", y="R²", color="Model",
+                    title="R² Score by Model (higher = better)",
+                    color_discrete_sequence=["#4f9dff","#ff6b6b","#51cf66"],
+                    template="plotly_dark")
+    fig_r2.update_layout(showlegend=False, paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e")
+    col_b.plotly_chart(fig_r2, use_container_width=True)
+
+    # ── 30-Day Forecast ────────────────────────────────────────────────────────
+    st.markdown("### 🔮 30-Day Demand Forecast")
+    product_filter = st.selectbox("Filter by Product", ["All"] + sorted(future_df["product_id"].unique().tolist()))
+
+    if product_filter != "All":
+        plot_future = future_df[future_df["product_id"] == product_filter]
+    else:
+        plot_future = future_df.groupby("date")["predicted_demand"].sum().reset_index()
+
+    # Historical
+    if product_filter != "All":
+        hist = df[df["product_id"] == product_filter].groupby("date")["demand"].sum().reset_index()
+    else:
+        hist = df.groupby("date")["demand"].sum().reset_index()
+
+    fig_fc = go.Figure()
+    fig_fc.add_trace(go.Scatter(
+        x=hist["date"], y=hist["demand"],
+        name="Historical Demand", line=dict(color="#4f9dff", width=1.5),
+    ))
+    fig_fc.add_trace(go.Scatter(
+        x=plot_future["date"] if "date" in plot_future.columns else plot_future.index,
+        y=plot_future["predicted_demand"] if "predicted_demand" in plot_future.columns else plot_future.values,
+        name=f"Forecast ({best_model_name})",
+        line=dict(color="#ff6b6b", width=2, dash="dash"),
+    ))
+    fig_fc.update_layout(
+        title=f"Demand Forecast — {product_filter}",
+        template="plotly_dark",
+        paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e",
+        legend=dict(orientation="h", y=1.1),
+    )
+    st.plotly_chart(fig_fc, use_container_width=True)
+
+    # ── Forecast table ─────────────────────────────────────────────────────────
+    with st.expander("📄 View Forecast Data"):
+        st.dataframe(future_df[["date","store_id","product_id","predicted_demand"]].round(1), use_container_width=True)
+
+
+====================================================================================================
+FILE: pages\inventory.py
+====================================================================================================
+
+import streamlit as st
+import plotly.graph_objects as go
+import pandas as pd
+
+
+def render(df, inv_metrics):
+    st.markdown("# 📦 Inventory Optimization Engine")
+    st.info("ℹ️ **Assumptions:** Current stock is simulated (uniform random 20–200). Supplier lead time is simulated (3–14 days/product). Safety stock uses Z=1.65 (95% service level).")
+    st.markdown("---")
+
+    # ── Status summary ─────────────────────────────────────────────────────────
+    risky = inv_metrics[inv_metrics["status"].str.contains("Reorder")]
+    ok = inv_metrics[~inv_metrics["status"].str.contains("Reorder")]
+
+    c1, c2 = st.columns(2)
+    c1.metric("🔴 Products Needing Reorder", len(risky))
+    c2.metric("🟢 Products Sufficient", len(ok))
+
+    st.markdown("---")
+    st.markdown("### 📊 Product Risk Table")
+    display_cols = ["product_id", "avg_daily_demand", "demand_std", "lead_time_days",
+                    "current_stock", "safety_stock", "reorder_point", "stock_gap", "status"]
+    # st.dataframe(
+    #     inv_metrics[display_cols].style
+    #         .applymap(lambda v: "background-color:#3d1515; color:#ff6b6b" if "Reorder" in str(v) else
+    #                             "background-color:#0d2e1a; color:#51cf66" if "Sufficient" in str(v) else "",
+    #                   subset=["status"]),
+    #     use_container_width=True,
+    #     height=200,
+    # )
+
+    st.dataframe(
+        inv_metrics[display_cols].style
+            .map(
+                lambda v: "background-color:#3d1515; color:#ff6b6b" if "Reorder" in str(v) else
+                        "background-color:#0d2e1a; color:#51cf66" if "Sufficient" in str(v) else "",
+                subset=["status"]
+            ),
+        use_container_width=True,
+        height=200,
+    )
+        # ── Reorder bar chart ──────────────────────────────────────────────────────
+    st.markdown("### 📈 Stock vs Reorder Point")
+    fig = go.Figure()
+    fig.add_trace(go.Bar(
+        name="Current Stock",
+        x=inv_metrics["product_id"],
+        y=inv_metrics["current_stock"],
+        marker_color="#4f9dff",
+    ))
+    fig.add_trace(go.Bar(
+        name="Reorder Point",
+        x=inv_metrics["product_id"],
+        y=inv_metrics["reorder_point"],
+        marker_color="#ff6b6b",
+    ))
+    fig.add_trace(go.Bar(
+        name="Safety Stock",
+        x=inv_metrics["product_id"],
+        y=inv_metrics["safety_stock"],
+        marker_color="#ffd43b",
+    ))
+    fig.update_layout(
+        barmode="group", template="plotly_dark",
+        paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e",
+        legend=dict(orientation="h", y=1.1),
+    )
+    st.plotly_chart(fig, use_container_width=True)
+
+    # ── Reorder alerts ─────────────────────────────────────────────────────────
+    if not risky.empty:
+        st.markdown("### 🔴 Reorder Recommendations")
+        for _, row in risky.iterrows():
+            st.markdown(f"""
+<div class="alert-card">
+<b>⚠️ {row.product_id}</b> — Current Stock: <b>{row.current_stock:.0f}</b> | 
+Reorder Point: <b>{row.reorder_point:.0f}</b> | 
+Shortfall: <b>{max(row.stock_gap, 0):.0f} units</b><br>
+Suggest ordering at least <b>{int(row.safety_stock + row.avg_daily_demand * row.lead_time_days):.0f} units</b> to cover lead time + safety stock.
+</div>""", unsafe_allow_html=True)
+    else:
+        st.success("✅ All products are above their reorder points. No immediate action required.")
+
+
+====================================================================================================
+FILE: pages\report.py
+====================================================================================================
+
+import streamlit as st
+import sys, os
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+from src.report_generator import generate_report
+
+
+def render(df, stats, inv_metrics, forecast_results, anomaly_df, segments):
+    st.markdown("# 📋 Automated Executive Report")
+    st.markdown("Auto-generated summary of all intelligence findings. Download as Markdown.")
+    st.markdown("---")
+
+    report_md = generate_report(df, stats, inv_metrics, forecast_results, anomaly_df, segments)
+
+    col_a, col_b = st.columns([3, 1])
+    col_a.markdown("### Report Preview")
+    col_b.download_button(
+        label="⬇️ Download Report (.md)",
+        data=report_md,
+        file_name="warehouse_executive_report.md",
+        mime="text/markdown",
+        use_container_width=True,
+    )
+
+    # Also offer plain text
+    plain = report_md.replace("#", "").replace("**", "").replace("*", "").replace("|", " | ")
+    col_b.download_button(
+        label="⬇️ Download Report (.txt)",
+        data=plain,
+        file_name="warehouse_executive_report.txt",
+        mime="text/plain",
+        use_container_width=True,
+    )
+
+    st.markdown("---")
+    st.markdown(report_md)
+
+
+====================================================================================================
+FILE: pages\segmentation.py
+====================================================================================================
+
+import streamlit as st
+import plotly.express as px
+import plotly.graph_objects as go
+import pandas as pd
+
+
+SEG_COLORS = {"Fast Moving": "#51cf66", "Medium Moving": "#ffd43b", "Slow Moving": "#ff6b6b"}
+SEG_ICONS  = {"Fast Moving": "🚀", "Medium Moving": "📦", "Slow Moving": "🐢"}
+
+
+def render(df, segments):
+    st.markdown("# 🔵 Product Segmentation")
+    st.markdown("K-Means clustering (k=3) groups products by demand velocity. Segments drive replenishment strategy.")
+    st.markdown("---")
+
+    # ── Summary cards ──────────────────────────────────────────────────────────
+    cols = st.columns(3)
+    for i, seg in enumerate(["Fast Moving", "Medium Moving", "Slow Moving"]):
+        subset = segments[segments["segment"] == seg]
+        prods = ", ".join(subset["product_id"].tolist()) if not subset.empty else "—"
+        cols[i].markdown(f"""
+<div class="metric-card">
+<h3>{SEG_ICONS.get(seg,'')}</h3>
+<p><b style="font-size:1.1rem">{seg}</b></p>
+<p style="color:#c0c8d8">{prods}</p>
+</div>""", unsafe_allow_html=True)
+
+    st.markdown("<br>", unsafe_allow_html=True)
+
+    # ── Scatter plot ───────────────────────────────────────────────────────────
+    fig_scatter = px.scatter(
+        segments,
+        x="avg_demand", y="total_demand",
+        size="demand_std", color="segment",
+        hover_data=["product_id", "avg_price", "promotion_rate"],
+        text="product_id",
+        title="Product Segments: Avg Demand vs Total Demand (bubble = variability)",
+        color_discrete_map=SEG_COLORS,
+        template="plotly_dark",
+    )
+    fig_scatter.update_traces(textposition="top center")
+    fig_scatter.update_layout(paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e")
+    st.plotly_chart(fig_scatter, use_container_width=True)
+
+    # ── Bar comparison ─────────────────────────────────────────────────────────
+    col_a, col_b = st.columns(2)
+
+    fig_bar = px.bar(
+        segments.sort_values("total_demand", ascending=False),
+        x="product_id", y="total_demand", color="segment",
+        title="Total Demand by Product & Segment",
+        color_discrete_map=SEG_COLORS,
+        template="plotly_dark",
+    )
+    fig_bar.update_layout(showlegend=True, paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e")
+    col_a.plotly_chart(fig_bar, use_container_width=True)
+
+    fig_std = px.bar(
+        segments.sort_values("demand_std", ascending=False),
+        x="product_id", y="demand_std", color="segment",
+        title="Demand Variability (Std Dev) by Product",
+        color_discrete_map=SEG_COLORS,
+        template="plotly_dark",
+    )
+    fig_std.update_layout(showlegend=False, paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e")
+    col_b.plotly_chart(fig_std, use_container_width=True)
+
+    # ── Interpretation ─────────────────────────────────────────────────────────
+    st.markdown("### 📌 Business Interpretation")
+    interp = {
+        "Fast Moving": "High demand velocity. Maintain high safety stock. Prioritize supplier relationships. Consider auto-replenishment.",
+        "Medium Moving": "Moderate demand. Standard replenishment cycle. Monitor for seasonal shifts.",
+        "Slow Moving": "Low demand velocity. Risk of overstock. Consider promotions or bundling to accelerate sell-through.",
+    }
+    for seg, text in interp.items():
+        st.markdown(f"**{SEG_ICONS[seg]} {seg}:** {text}")
+
+    st.markdown("---")
+    st.dataframe(segments[["product_id","segment","total_demand","avg_demand","demand_std","avg_price","promotion_rate"]].round(2),
+                 use_container_width=True, hide_index=True)
+
+
+====================================================================================================
+FILE: pages\simulator.py
+====================================================================================================
+
+import streamlit as st
+import plotly.graph_objects as go
+import pandas as pd
+import sys, os
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+from src.inventory_optimizer import apply_whatif
+
+
+def render(df, inv_metrics):
+    st.markdown("# ⚙️ What-If Simulator")
+    st.markdown("Adjust business parameters and instantly see the impact on safety stock and reorder points.")
+    st.markdown("---")
+
+    col_ctrl, col_result = st.columns([1, 2])
+
+    with col_ctrl:
+        st.markdown("### 🎛️ Simulation Controls")
+        demand_increase = st.slider("📈 Demand Increase (%)", min_value=0, max_value=100, value=0, step=5,
+                                    help="Simulate % increase in average daily demand")
+        new_lead_time = st.slider("🚚 Supplier Lead Time (days)", min_value=1, max_value=30,
+                                   value=int(inv_metrics["lead_time_days"].mean()),
+                                   help="Adjust expected delivery lead time")
+        service_level = st.selectbox("🎯 Service Level", ["90% (Z=1.28)", "95% (Z=1.65)", "99% (Z=2.33)"],
+                                      index=1)
+        z_map = {"90% (Z=1.28)": 1.28, "95% (Z=1.65)": 1.65, "99% (Z=2.33)": 2.33}
+        z_val = z_map[service_level]
+
+        st.markdown("---")
+        st.markdown("**Simulation Summary**")
+        st.write(f"Demand Factor: **+{demand_increase}%**")
+        st.write(f"Lead Time: **{new_lead_time} days**")
+        st.write(f"Service Level Z: **{z_val}**")
+
+    simulated = apply_whatif(inv_metrics.copy(), demand_increase, new_lead_time, z_val)
+
+    with col_result:
+        st.markdown("### 📊 Impact on Inventory Metrics")
+        tabs = st.tabs(["📋 Comparison Table", "📈 Visual Comparison"])
+
+        with tabs[0]:
+            compare = inv_metrics[["product_id","safety_stock","reorder_point","status"]].copy()
+            compare.columns = ["product_id","Safety Stock (Before)","ROP (Before)","Status (Before)"]
+            sim_cols = simulated[["product_id","safety_stock","reorder_point","status"]].copy()
+            sim_cols.columns = ["product_id","Safety Stock (After)","ROP (After)","Status (After)"]
+            merged = compare.merge(sim_cols, on="product_id")
+            merged["SS Change"] = (merged["Safety Stock (After)"] - merged["Safety Stock (Before)"]).apply(
+                lambda x: f"▲ +{x:.0f}" if x > 0 else f"▼ {x:.0f}" if x < 0 else "—"
+            )
+            merged["ROP Change"] = (merged["ROP (After)"] - merged["ROP (Before)"]).apply(
+                lambda x: f"▲ +{x:.0f}" if x > 0 else f"▼ {x:.0f}" if x < 0 else "—"
+            )
+            st.dataframe(merged, use_container_width=True, hide_index=True)
+
+        with tabs[1]:
+            fig = go.Figure()
+            bar_width = 0.25
+            products = inv_metrics["product_id"].tolist()
+            x_idx = list(range(len(products)))
+
+            fig.add_trace(go.Bar(name="ROP Before", x=products, y=inv_metrics["reorder_point"], marker_color="#4f9dff"))
+            fig.add_trace(go.Bar(name="ROP After", x=products, y=simulated["reorder_point"], marker_color="#ff6b6b"))
+            fig.add_trace(go.Bar(name="Safety Stock Before", x=products, y=inv_metrics["safety_stock"], marker_color="#51cf66"))
+            fig.add_trace(go.Bar(name="Safety Stock After", x=products, y=simulated["safety_stock"], marker_color="#ffd43b"))
+
+            fig.update_layout(
+                barmode="group",
+                title="Before vs After: Reorder Point & Safety Stock",
+                template="plotly_dark",
+                paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e",
+                legend=dict(orientation="h", y=1.1),
+            )
+            st.plotly_chart(fig, use_container_width=True)
+
+    # ── Alerts ────────────────────────────────────────────────────────────────
+    st.markdown("### 🔔 Status After Simulation")
+    for _, row in simulated.iterrows():
+        color = "#ff4b4b" if "Reorder" in row.status else "#51cf66"
+        st.markdown(f"""
+<div style="border-left:4px solid {color}; background:#1a1a2e; border-radius:6px; padding:10px 14px; margin:4px 0">
+<b>{row.product_id}</b> · Simulated Stock: {row.current_stock:.0f} · Simulated ROP: {row.reorder_point:.0f} · <b>{row.status}</b>
+</div>""", unsafe_allow_html=True)
+
+
+====================================================================================================
+FILE: README.md
+====================================================================================================
+
+# 🏭 AI-Powered Smart Warehouse Inventory Intelligence Platform
+
+A hackathon-grade full-stack Streamlit application for intelligent inventory management, demand forecasting, anomaly detection, and AI-assisted decision making.
+
+---
+
+## 🚀 Quick Start
+
+```bash
+# 1. Clone the repo
+git clone "https://github.com/sudhanvapops/warehouse_intel.git"
+cd warehouse_intel
+
+# 2. Install dependencies
+pip install -r requirements.txt
+
+# 3. Run the app
+streamlit run app.py
+```
+
+Open `http://localhost:8501` in your browser.
+
+---
+
+## 📁 Project Structure
+
+```
+warehouse_intel/
+├── app.py                     # Main entry point & routing
+├── requirements.txt
+├── data/
+│   └── inventory_demand_forecasting_dataset.csv
+├── pages/
+│   ├── dashboard.py           # KPIs & demand visualizations
+│   ├── inventory.py           # Optimization engine
+│   ├── forecasting.py         # ML demand forecasting
+│   ├── segmentation.py        # K-Means product clustering
+│   ├── anomalies.py           # Isolation Forest anomaly detection
+│   ├── simulator.py           # What-If scenario simulator
+│   ├── assistant.py           # AI chat assistant
+│   └── report.py              # Executive report generator
+├── src/
+│   ├── data_loader.py         # Data loading + simulated columns
+│   ├── inventory_optimizer.py # Safety stock & ROP calculations
+│   ├── forecasting.py         # Model training & evaluation
+│   ├── clustering.py          # Product segmentation
+│   ├── anomaly_detection.py   # Isolation Forest detection
+│   ├── report_generator.py    # Markdown report generation
+│   └── ai_assistant.py        # LLM-ready Q&A module
+└── README.md
+```
+
+---
+
+## 🎯 Features
+
+| Feature | Method | Description |
+|---------|--------|-------------|
+| Inventory Analytics | Pandas + Plotly | KPIs, trends, promotion analysis |
+| Inventory Optimization | Statistical (Z-score) | Safety stock, ROP, reorder alerts |
+| Demand Forecasting | LR / Random Forest / XGBoost | Multi-model comparison + 30-day forecast |
+| Product Segmentation | K-Means (k=3) | Fast / Medium / Slow moving segments |
+| Anomaly Detection | Isolation Forest | Demand spikes, drops, abnormal patterns |
+| What-If Simulator | Parametric recalculation | Instant scenario modeling |
+| AI Assistant | Rule-based + LLM API | Natural language inventory Q&A |
+| Executive Report | Auto-generated Markdown | Downloadable business summary |
+
+---
+
+## 📊 Dataset
+
+- **Records:** 4,380 rows
+- **Columns:** date, store_id, product_id, price, promotion, demand
+- **Products:** A, B, C, D
+- **Stores:** 3 stores
+- **Period:** Full year 2024
+
+### Simulated Columns (Assumptions)
+
+| Column | Simulation | Assumption |
+|--------|-----------|------------|
+| `current_stock` | Uniform random 20–200 per product-store | Represents snapshot stock at analysis time |
+| `lead_time_days` | Uniform random 3–14 per product | Typical supplier lead time range |
+
+---
+
+## 🤖 AI Assistant — LLM Integration
+
+The assistant works out-of-the-box with rule-based intelligence.
+
+To enable real LLM responses:
+1. Open the **AI Assistant** page
+2. Expand **Connect LLM API**
+3. Select your provider (Claude / OpenAI)
+4. Paste your API key
+
+Supports: **Claude (Anthropic)** · **OpenAI GPT-4o**
+
+---
+
+## 🛠️ Tech Stack
+
+- **Streamlit** — UI framework
+- **Pandas / NumPy** — Data processing
+- **Plotly** — Interactive charts
+- **Scikit-learn** — Linear Regression, Random Forest, K-Means, Isolation Forest
+- **XGBoost** — Gradient boosting forecast model
+
+---
+
+## 📈 Model Performance
+
+Models are trained on 80% of data and evaluated on 20% hold-out.
+
+Best model is auto-selected by lowest RMSE.
+
+---
+
+*Built for hackathon. Production-ready architecture.*
+
+
+====================================================================================================
+FILE: requirements.txt
+====================================================================================================
+
+streamlit>=1.32.0
+pandas>=2.3.0
+numpy>=2.0
+plotly>=5.18.0
+scikit-learn>=1.5.0
+xgboost>=3.0.0
+scipy>=1.12.0
+matplotlib>=3.10
+requests>=2.31.0
+anthropic>=0.58.0
+
+====================================================================================================
+FILE: src\__init__.py
+====================================================================================================
+
+
+
+====================================================================================================
+FILE: src\ai_assistant.py
+====================================================================================================
+
+"""
+AI Inventory Assistant — LLM-ready modular implementation.
+Currently uses rule-based answers. Plug in any LLM API key to upgrade.
+"""
+import pandas as pd
+
+
+SYSTEM_PROMPT = """You are an expert warehouse inventory analyst.
+You have access to demand, stock, forecasting, and anomaly data.
+Answer in clear, business-friendly language. Be concise and actionable."""
+
+
+def build_context(df, inv_metrics, forecast_results, anomaly_df, segments):
+    risky = inv_metrics[inv_metrics["status"].str.contains("Reorder")]["product_id"].tolist()
+    anomaly_count = int(anomaly_df["is_anomaly"].sum())
+    top_product = df.groupby("product_id")["demand"].sum().idxmax()
+    best_model = min(forecast_results, key=lambda k: forecast_results[k]["RMSE"])
+
+    seg_map = segments.set_index("product_id")["segment"].to_dict()
+
+    context = f"""
+Inventory Context:
+- Products needing reorder: {risky if risky else 'None'}
+- Total anomalies detected: {anomaly_count}
+- Top selling product: {top_product}
+- Best forecasting model: {best_model} (RMSE={forecast_results[best_model]['RMSE']})
+- Product segments: {seg_map}
+- Inventory metrics:
+{inv_metrics[['product_id','avg_daily_demand','current_stock','reorder_point','status']].to_string(index=False)}
+"""
+    return context
+
+
+def rule_based_answer(question: str, context_str: str, inv_metrics, anomaly_df, df, segments) -> str:
+    q = question.lower()
+    risky = inv_metrics[inv_metrics["status"].str.contains("Reorder")]["product_id"].tolist()
+
+    if any(w in q for w in ["reorder", "restock", "order"]):
+        if risky:
+            rows = inv_metrics[inv_metrics["product_id"].isin(risky)]
+            lines = []
+            for _, r in rows.iterrows():
+                lines.append(f"• **{r.product_id}**: Stock={r.current_stock}, ROP={r.reorder_point}, Gap={r.stock_gap:.0f} units")
+            return "**Products that need immediate reordering:**\n\n" + "\n".join(lines)
+        return "✅ All products are currently above their reorder points. No action needed."
+
+    if any(w in q for w in ["risk", "risky", "danger", "critical"]):
+        if risky:
+            return f"**High-risk products (below reorder point):** {', '.join(risky)}\n\nThese products may cause stockouts if not replenished soon."
+        return "No products are currently at risk. All stock levels are healthy."
+
+    if any(w in q for w in ["demand increase", "spike", "surge", "anomal"]):
+        spikes = anomaly_df[anomaly_df["anomaly_type"] == "Demand Spike"]
+        if not spikes.empty:
+            top = spikes.groupby("product_id")["demand"].max().sort_values(ascending=False)
+            return f"**Demand spikes detected:**\n\n" + "\n".join([f"• {p}: peak demand = {v}" for p, v in top.items()])
+        return "No significant demand spikes detected in the current dataset."
+
+    if any(w in q for w in ["top", "best", "highest sell"]):
+        top = df.groupby("product_id")["demand"].sum().sort_values(ascending=False)
+        return "**Products by total demand (highest to lowest):**\n\n" + "\n".join([f"• {p}: {v:,} units" for p, v in top.items()])
+
+    if any(w in q for w in ["slow", "fast", "segment", "moving"]):
+        seg_grp = segments.groupby("segment")["product_id"].apply(list)
+        return "**Product Segmentation:**\n\n" + "\n".join([f"• **{seg}**: {', '.join(prods)}" for seg, prods in seg_grp.items()])
+
+    if any(w in q for w in ["promot", "discount", "sale"]):
+        promo = df.groupby("promotion")["demand"].mean().round(1)
+        uplift = round((promo.get(1, 0) - promo.get(0, 0)) / max(promo.get(0, 1), 1) * 100, 1)
+        return f"**Promotion Impact Analysis:**\n\n• Avg demand without promotion: {promo.get(0, 'N/A')} units\n• Avg demand with promotion: {promo.get(1, 'N/A')} units\n• Demand uplift: **{uplift}%**"
+
+    # Fallback
+    return (
+        "I can answer questions about:\n\n"
+        "• Which products need reordering?\n"
+        "• Which products are risky?\n"
+        "• What caused demand increases / spikes?\n"
+        "• Which are the top selling products?\n"
+        "• How does promotion affect demand?\n"
+        "• What is the product segmentation?\n\n"
+        "Try asking one of the above!"
+    )
+
+
+def ask_llm_api(question: str, context_str: str, api_key: str, provider: str = "claude") -> str:
+    """Placeholder for LLM API integration. Swap in real calls here."""
+    if provider == "claude":
+        try:
+            import anthropic
+            client = anthropic.Anthropic(api_key=api_key)
+            message = client.messages.create(
+                model="claude-opus-4-6",
+                max_tokens=512,
+                system=SYSTEM_PROMPT,
+                messages=[{"role": "user", "content": f"{context_str}\n\nQuestion: {question}"}],
+            )
+            return message.content[0].text
+        except Exception as e:
+            return f"Claude API error: {e}"
+
+    elif provider == "openai":
+        try:
+            import openai
+            openai.api_key = api_key
+            resp = openai.chat.completions.create(
+                model="gpt-4o",
+                messages=[
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": f"{context_str}\n\nQuestion: {question}"},
+                ],
+                max_tokens=512,
+            )
+            return resp.choices[0].message.content
+        except Exception as e:
+            return f"OpenAI API error: {e}"
+
+    return "Provider not supported."
+
+
+====================================================================================================
+FILE: src\anomaly_detection.py
+====================================================================================================
+
+import pandas as pd
+import numpy as np
+from sklearn.ensemble import IsolationForest
+
+
+def detect_anomalies(df: pd.DataFrame, contamination: float = 0.05) -> pd.DataFrame:
+    data = df.copy()
+    features = ["demand", "price", "promotion"]
+    X = data[features].copy()
+
+    iso = IsolationForest(contamination=contamination, random_state=42, n_estimators=100)
+    data["anomaly_score"] = iso.fit_predict(X)
+    data["is_anomaly"] = data["anomaly_score"] == -1
+
+    # Classify anomaly type
+    median_demand = data["demand"].median()
+    data["anomaly_type"] = "Normal"
+    data.loc[data["is_anomaly"] & (data["demand"] > median_demand * 1.5), "anomaly_type"] = "Demand Spike"
+    data.loc[data["is_anomaly"] & (data["demand"] < median_demand * 0.5), "anomaly_type"] = "Demand Drop"
+    data.loc[data["is_anomaly"] & (data["anomaly_type"] == "Normal"), "anomaly_type"] = "Abnormal Pattern"
+
+    return data
+
+
+====================================================================================================
+FILE: src\clustering.py
+====================================================================================================
+
+import pandas as pd
+import numpy as np
+from sklearn.cluster import KMeans
+from sklearn.preprocessing import StandardScaler
+
+
+def segment_products(df: pd.DataFrame) -> pd.DataFrame:
+    grp = df.groupby("product_id").agg(
+        total_demand=("demand", "sum"),
+        avg_demand=("demand", "mean"),
+        demand_std=("demand", "std"),
+        promotion_rate=("promotion", "mean"),
+        avg_price=("price", "mean"),
+    ).reset_index()
+
+    features = ["total_demand", "avg_demand", "demand_std"]
+    scaler = StandardScaler()
+    X = scaler.fit_transform(grp[features])
+
+    kmeans = KMeans(n_clusters=3, random_state=42, n_init=10)
+    grp["cluster"] = kmeans.fit_predict(X)
+
+    # Label clusters by average total demand
+    cluster_demand = grp.groupby("cluster")["total_demand"].mean()
+    order = cluster_demand.sort_values(ascending=False).index.tolist()
+    label_map = {order[0]: "Fast Moving", order[1]: "Medium Moving", order[2]: "Slow Moving"}
+    grp["segment"] = grp["cluster"].map(label_map)
+
+    return grp
+
+
+====================================================================================================
+FILE: src\data_loader.py
+====================================================================================================
+
+import pandas as pd
+import numpy as np
+import streamlit as st
+
+DATA_PATH = "data/inventory_demand_forecasting_dataset.csv"
+
+@st.cache_data
+def load_data():
+    df = pd.read_csv(DATA_PATH, parse_dates=["date"])
+    df = df.sort_values("date").reset_index(drop=True)
+
+    # --- Simulated columns (documented assumptions) ---
+    np.random.seed(42)
+    products = df["product_id"].unique()
+
+    # Current stock: random between 20 and 200 per product-store combo
+    stock_map = {
+        (row.store_id, row.product_id): np.random.randint(20, 200)
+        for _, row in df.drop_duplicates(["store_id", "product_id"]).iterrows()
+    }
+    df["current_stock"] = df.apply(lambda r: stock_map[(r.store_id, r.product_id)], axis=1)
+
+    # Supplier lead time: 3–14 days per product
+    lead_map = {p: np.random.randint(3, 15) for p in products}
+    df["lead_time_days"] = df["product_id"].map(lead_map)
+
+    return df
+
+
+def get_summary_stats(df):
+    return {
+        "total_demand": int(df["demand"].sum()),
+        "total_products": df["product_id"].nunique(),
+        "total_stores": df["store_id"].nunique(),
+        "avg_demand": round(df["demand"].mean(), 1),
+        "top_product": df.groupby("product_id")["demand"].sum().idxmax(),
+        "top_store": df.groupby("store_id")["demand"].sum().idxmax(),
+    }
+
+
+====================================================================================================
+FILE: src\forecasting.py
+====================================================================================================
+
+import pandas as pd
+import numpy as np
+from sklearn.linear_model import LinearRegression
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import LabelEncoder
+import xgboost as xgb
+
+
+def build_features(df: pd.DataFrame) -> pd.DataFrame:
+    data = df.copy()
+    data["dayofyear"] = data["date"].dt.dayofyear
+    data["month"] = data["date"].dt.month
+    data["weekday"] = data["date"].dt.weekday
+    data["quarter"] = data["date"].dt.quarter
+
+    le_store = LabelEncoder()
+    le_product = LabelEncoder()
+    data["store_enc"] = le_store.fit_transform(data["store_id"])
+    data["product_enc"] = le_product.fit_transform(data["product_id"])
+    return data
+
+
+def train_and_evaluate(df: pd.DataFrame):
+    data = build_features(df)
+    feature_cols = ["dayofyear", "month", "weekday", "quarter",
+                    "store_enc", "product_enc", "price", "promotion"]
+    X = data[feature_cols]
+    y = data["demand"]
+
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+    models = {
+        "Linear Regression": LinearRegression(),
+        "Random Forest": RandomForestRegressor(n_estimators=100, random_state=42, n_jobs=-1),
+        "XGBoost": xgb.XGBRegressor(n_estimators=100, random_state=42, verbosity=0),
+    }
+
+    results = {}
+    trained = {}
+    for name, model in models.items():
+        model.fit(X_train, y_train)
+        preds = model.predict(X_test)
+        results[name] = {
+            "RMSE": round(np.sqrt(mean_squared_error(y_test, preds)), 2),
+            "MAE": round(mean_absolute_error(y_test, preds), 2),
+            "R²": round(r2_score(y_test, preds), 4),
+        }
+        trained[name] = model
+
+    best_model_name = min(results, key=lambda k: results[k]["RMSE"])
+    return results, trained, best_model_name, feature_cols
+
+
+def forecast_future(trained_models, best_model_name, df, feature_cols, days_ahead=30):
+    data = build_features(df)
+    last_date = data["date"].max()
+    future_dates = pd.date_range(last_date + pd.Timedelta(days=1), periods=days_ahead)
+
+    rows = []
+    for store in data["store_id"].unique():
+        for product in data["product_id"].unique():
+            sample = data[(data["store_id"] == store) & (data["product_id"] == product)].iloc[-1]
+            for d in future_dates:
+                rows.append({
+                    "date": d,
+                    "store_id": store,
+                    "product_id": product,
+                    "dayofyear": d.dayofyear,
+                    "month": d.month,
+                    "weekday": d.weekday(),
+                    "quarter": d.quarter,
+                    "store_enc": sample["store_enc"],
+                    "product_enc": sample["product_enc"],
+                    "price": sample["price"],
+                    "promotion": 0,
+                })
+
+    future_df = pd.DataFrame(rows)
+    model = trained_models[best_model_name]
+    future_df["predicted_demand"] = model.predict(future_df[feature_cols]).clip(0)
+    return future_df
+
+
+====================================================================================================
+FILE: src\inventory_optimizer.py
+====================================================================================================
+
+import pandas as pd
+import numpy as np
+
+
+def compute_inventory_metrics(df: pd.DataFrame, service_level_z: float = 1.65) -> pd.DataFrame:
+    """
+    Compute per-product inventory KPIs.
+    service_level_z=1.65 → ~95% service level (assumption documented).
+    """
+    grp = df.groupby("product_id")
+
+    avg_demand = grp["demand"].mean()
+    std_demand = grp["demand"].std()
+    lead_time = grp["lead_time_days"].mean()
+    current_stock = grp["current_stock"].mean().round()
+
+    safety_stock = (service_level_z * std_demand * np.sqrt(lead_time)).round()
+    rop = (avg_demand * lead_time + safety_stock).round()
+
+    result = pd.DataFrame({
+        "product_id": avg_demand.index,
+        "avg_daily_demand": avg_demand.values.round(1),
+        "demand_std": std_demand.values.round(1),
+        "lead_time_days": lead_time.values.round(1),
+        "current_stock": current_stock.values,
+        "safety_stock": safety_stock.values,
+        "reorder_point": rop.values,
+    })
+
+    result["status"] = result.apply(
+        lambda r: "🔴 Reorder Required" if r.current_stock <= r.reorder_point else "🟢 Sufficient",
+        axis=1,
+    )
+    result["stock_gap"] = (result["reorder_point"] - result["current_stock"]).round()
+    return result.reset_index(drop=True)
+
+
+def apply_whatif(metrics: pd.DataFrame, demand_increase_pct: float, new_lead_time: float,
+                 service_level_z: float = 1.65) -> pd.DataFrame:
+    df = metrics.copy()
+    factor = 1 + demand_increase_pct / 100
+    df["avg_daily_demand"] = (df["avg_daily_demand"] * factor).round(1)
+    df["demand_std"] = (df["demand_std"] * factor).round(1)
+    df["lead_time_days"] = new_lead_time
+    df["safety_stock"] = (service_level_z * df["demand_std"] * np.sqrt(new_lead_time)).round()
+    df["reorder_point"] = (df["avg_daily_demand"] * new_lead_time + df["safety_stock"]).round()
+    df["status"] = df.apply(
+        lambda r: "🔴 Reorder Required" if r.current_stock <= r.reorder_point else "🟢 Sufficient",
+        axis=1,
+    )
+    df["stock_gap"] = (df["reorder_point"] - df["current_stock"]).round()
+    return df
+
+
+====================================================================================================
+FILE: src\report_generator.py
+====================================================================================================
+
+import pandas as pd
+from datetime import datetime
+
+
+def generate_report(df, stats, inv_metrics, forecast_results, anomaly_df, segments) -> str:
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
+    top_product = stats["top_product"]
+    top_store = stats["top_store"]
+
+    risky = inv_metrics[inv_metrics["status"].str.contains("Reorder")]["product_id"].tolist()
+    anomaly_count = anomaly_df["is_anomaly"].sum()
+
+    best_model = min(forecast_results, key=lambda k: forecast_results[k]["RMSE"])
+    best_r2 = forecast_results[best_model]["R²"]
+
+    seg_summary = segments.groupby("segment")["product_id"].apply(list).to_dict()
+
+    report = f"""# AI-Powered Smart Warehouse Intelligence Report
+**Generated:** {now}
+
+---
+
+## 1. Executive Summary
+
+- **Total Demand (YTD):** {stats['total_demand']:,} units
+- **Products Tracked:** {stats['total_products']}
+- **Stores Monitored:** {stats['total_stores']}
+- **Average Daily Demand:** {stats['avg_demand']} units
+- **Top Selling Product:** {top_product}
+- **Top Performing Store:** {top_store}
+
+---
+
+## 2. Demand Trends
+
+Demand data spans the full year. Promotional events show a measurable uplift in demand.
+The highest demand periods correlate with promotions on high-velocity products.
+
+---
+
+## 3. Inventory Optimization
+
+### Products Requiring Reorder
+{', '.join(risky) if risky else 'All products are sufficiently stocked.'}
+
+### Inventory Metrics Summary
+| Product | Avg Daily Demand | Safety Stock | Reorder Point | Current Stock | Status |
+|---------|-----------------|-------------|--------------|--------------|--------|
+"""
+    for _, row in inv_metrics.iterrows():
+        report += f"| {row.product_id} | {row.avg_daily_demand} | {row.safety_stock} | {row.reorder_point} | {row.current_stock} | {row.status} |\n"
+
+    report += f"""
+---
+
+## 4. Demand Forecasting
+
+- **Best Model:** {best_model}
+- **R² Score:** {best_r2}
+- **Model Comparison:**
+
+| Model | RMSE | MAE | R² |
+|-------|------|-----|-----|
+"""
+    for model, metrics in forecast_results.items():
+        report += f"| {model} | {metrics['RMSE']} | {metrics['MAE']} | {metrics['R²']} |\n"
+
+    report += f"""
+---
+
+## 5. Product Segmentation
+
+"""
+    for seg, products in seg_summary.items():
+        report += f"- **{seg}:** {', '.join(products)}\n"
+
+    report += f"""
+---
+
+## 6. Anomaly Detection
+
+- **Total Anomalies Detected:** {anomaly_count}
+- Anomalies include demand spikes, demand drops, and abnormal inventory patterns.
+- Recommend reviewing flagged records for root cause analysis.
+
+---
+
+## 7. Recommendations
+
+1. Immediately reorder: **{', '.join(risky) if risky else 'None at this time'}**
+2. Focus promotions on **Slow Moving** products to accelerate sell-through.
+3. Investigate {anomaly_count} detected anomalies to prevent stockouts or overstock.
+4. Use the {best_model} model (R²={best_r2}) for procurement planning.
+
+---
+
+*Report generated by AI-Powered Smart Warehouse Intelligence Platform*
+"""
+    return report
+
+
