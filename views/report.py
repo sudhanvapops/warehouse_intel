@@ -1,15 +1,18 @@
 import streamlit as st
-import sys, os
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+
 from src.report_generator import generate_report
 
 
-def render(df, stats, inv_metrics, forecast_results, anomaly_df, segments):
+def render(df, stats, inv_metrics, forecast_results, anomaly_df, segments, *,
+           frequency="D", dataset_name="Built-in demo", simulated=True):
     st.markdown("# 📋 Automated Executive Report")
     st.markdown("Auto-generated summary of all intelligence findings. Download as Markdown.")
     st.markdown("---")
 
-    report_md = generate_report(df, stats, inv_metrics, forecast_results, anomaly_df, segments)
+    report_md = generate_report(
+        df, stats, inv_metrics, forecast_results, anomaly_df, segments,
+        frequency=frequency, dataset_name=dataset_name, simulated=simulated,
+    )
 
     col_a, col_b = st.columns([3, 1])
     col_a.markdown("### Report Preview")

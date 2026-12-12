@@ -2,17 +2,36 @@ import pandas as pd
 import numpy as np
 
 
-def compute_inventory_metrics(df: pd.DataFrame, service_level_z: float = 1.65) -> pd.DataFrame:
+def compute_inventory_metrics(df: pd.DataFrame, service_level_z: float = 1.65, *,
+                              frequency: str = "D", simulated: bool = True) -> pd.DataFrame:
     """
     Compute per-product inventory KPIs.
     service_level_z=1.65 → ~95% service level (assumption documented).
     """
-    grp = df.groupby("product_id")
+    if not {"current_stock", "lead_time_days"}.issubset(df.columns):
+        return pd.DataFrame()
 
-    avg_demand = grp["demand"].mean()
-    std_demand = grp["demand"].std()
-    lead_time = grp["lead_time_days"].mean()
-    current_stock = grp["current_stock"].mean().round()
+    if simulated:
+        grp = df.groupby("product_id")
+        avg_demand = grp["demand"].mean()
+        std_demand = grp["demand"].std().fillna(0)
+        lead_time = grp["lead_time_days"].mean()
+        current_stock = grp["current_stock"].mean().round()
+    else:
+        latest = df.sort_values("date").drop_duplicates(["product_id", "store_id"], keep="last")
+        valid = latest["current_stock"].ge(0) & latest["lead_time_days"].ge(0)
+        covered = valid.groupby(latest["product_id"]).all()
+        covered = covered[covered].index
+        if covered.empty:
+            return pd.DataFrame()
+
+        snapshots = latest[latest["product_id"].isin(covered)].groupby("product_id")
+        current_stock = snapshots["current_stock"].sum().round()
+        lead_time = snapshots["lead_time_days"].mean()
+        period_demand = df[df["product_id"].isin(covered)].groupby(["product_id", "date"])["demand"].sum()
+        period_days = {"D": 1, "W-SUN": 7, "MS": 30.4375}[frequency]
+        avg_demand = period_demand.groupby(level="product_id").mean().clip(lower=0) / period_days
+        std_demand = period_demand.groupby(level="product_id").std().fillna(0) / np.sqrt(period_days)
 
     safety_stock = (service_level_z * std_demand * np.sqrt(lead_time)).round()
     rop = (avg_demand * lead_time + safety_stock).round()

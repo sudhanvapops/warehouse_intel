@@ -31,10 +31,10 @@ def load_data():
 
 def get_summary_stats(df):
     return {
-        "total_demand": int(df["demand"].sum()),
+        "total_demand": round(df["demand"].sum(), 2),
         "total_products": df["product_id"].nunique(),
         "total_stores": df["store_id"].nunique(),
-        "avg_demand": round(df["demand"].mean(), 1),
+        "avg_demand": round(df.groupby("date")["demand"].sum().mean(), 1),
         "top_product": df.groupby("product_id")["demand"].sum().idxmax(),
         "top_store": df.groupby("store_id")["demand"].sum().idxmax(),
     }

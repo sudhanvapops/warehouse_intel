@@ -29,9 +29,11 @@ warehouse_intel/
 ├── app.py                     # Main entry point & routing
 ├── requirements.txt
 ├── data/
-│   └── inventory_demand_forecasting_dataset.csv
+│   ├── inventory_demand_forecasting_dataset.csv
+│   └── prepared/              # Local downloads prepared for CSV upload
 ├── views/
 │   ├── dashboard.py           # KPIs & demand visualizations
+│   ├── dataset_upload.py      # Sidebar upload and column mapping
 │   ├── inventory.py           # Optimization engine
 │   ├── forecasting.py         # ML demand forecasting
 │   ├── segmentation.py        # K-Means product clustering
@@ -41,6 +43,7 @@ warehouse_intel/
 │   └── report.py              # Executive report generator
 ├── src/
 │   ├── data_loader.py         # Data loading + simulated columns
+│   ├── dataset_upload.py      # CSV parsing and normalization
 │   ├── inventory_optimizer.py # Safety stock & ROP calculations
 │   ├── forecasting.py         # Model training & evaluation
 │   ├── clustering.py          # Product segmentation
@@ -58,8 +61,8 @@ warehouse_intel/
 |---------|--------|-------------|
 | Inventory Analytics | Pandas + Plotly | KPIs, trends, promotion analysis |
 | Inventory Optimization | Statistical (Z-score) | Safety stock, ROP, reorder alerts |
-| Demand Forecasting | LR / Random Forest / XGBoost | Multi-model comparison + 30-day forecast |
-| Product Segmentation | K-Means (k=3) | Fast / Medium / Slow moving segments |
+| Demand Forecasting | LR / Random Forest / XGBoost | Daily, weekly, or monthly model comparison and forecast |
+| Product Segmentation | K-Means | Up to three demand segments |
 | Anomaly Detection | Isolation Forest | Demand spikes, drops, abnormal patterns |
 | What-If Simulator | Parametric recalculation | Instant scenario modeling |
 | AI Assistant | Gemini API + rule-based fallback | Natural language inventory Q&A |
@@ -67,7 +70,20 @@ warehouse_intel/
 
 ---
 
-## 📊 Dataset
+## 📊 Use your own warehouse CSV
+
+1. In the sidebar under **Dataset**, choose **Upload CSV**. Drag in a file or click **Browse files**.
+2. Confirm the suggested date and demand columns. You can also use separate year and month columns, set a date format, or choose daily, weekly, or monthly reporting.
+3. Under **Optional columns**, map any product/SKU, warehouse/location, price, promotion, current stock, and lead time fields. Confirm that the selected demand column represents what you want to predict, such as units sold or cases shipped.
+4. Select **Use this dataset**. Every page now uses the selected file. Choose **Built-in demo** whenever you want to switch back.
+
+Each upload is analyzed independently. A CSV needs a recognizable date and a numeric target. Grouping uses the selected product and location columns when present. Transactions within one period and group are summed, and periods absent from the CSV remain missing. Sales adjustments with negative values are retained. For reorder calculations, map demand in the same units as stock on hand.
+
+Forecasting needs at least five distinct periods. Segmentation needs two or more products. Reorder analysis and the what-if simulator use mapped stock and lead-time fields. Promotion comparisons require both promotion states. The pages explain when the selected file lacks the necessary data.
+
+The three downloaded examples were prepared under `data/prepared/`. See the [prepared data notes](data/prepared/README.md) for filenames, sources, and transformations.
+
+### Built-in demo dataset
 
 - **Records:** 4,380 rows
 - **Columns:** date, store_id, product_id, price, promotion, demand
@@ -88,7 +104,7 @@ warehouse_intel/
 
 To enable Gemini, copy `.env.example` to `.env` next to `app.py`. Set `GEMINI_API_KEY` to your [Google AI Studio API key](https://aistudio.google.com/apikey), then open **AI Assistant** in the sidebar.
 
-The server sends each question and an inventory summary to Gemini. If the key is missing or Gemini is unavailable, the assistant answers supported inventory questions using local rules.
+The assistant is limited to questions about the selected warehouse dataset. It screens questions locally before sending a question and a bounded inventory summary to Gemini. If the key is missing or Gemini is unavailable, local rules answer supported warehouse questions. Switching datasets starts a new chat.
 
 ---
 
@@ -104,9 +120,7 @@ The server sends each question and an inventory summary to Gemini. If the key is
 
 ## 📈 Model Performance
 
-Models are trained on 80% of data and evaluated on 20% hold-out.
-
-Best model is auto-selected by lowest RMSE.
+Models are evaluated on the most recent 20% of observed periods, using at least two periods for evaluation. The lowest-RMSE model is refit on the full history. Forecasts cover the next 30 days, four weeks, or three months at the selected reporting frequency. When included in the model, the last recorded price is carried forward and future promotions default to off.
 
 ---
 

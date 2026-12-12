@@ -1,11 +1,23 @@
+from html import escape
+
 import streamlit as st
 import plotly.graph_objects as go
-import pandas as pd
 
 
-def render(df, inv_metrics):
+def render(df, inv_metrics, *, simulated=True, frequency="D"):
     st.markdown("# 📦 Inventory Optimization Engine")
-    st.info("ℹ️ **Assumptions:** Current stock is simulated (uniform random 20–200). Supplier lead time is simulated (3–14 days/product). Safety stock uses Z=1.65 (95% service level).")
+    if inv_metrics.empty:
+        st.info("Map stock on hand and lead time in days to calculate safety stock and reorder points.")
+        return
+
+    if simulated:
+        st.info("The demo uses simulated stock and lead times. Safety stock uses a 95% service level.")
+    else:
+        st.caption("Stock uses the latest snapshot per location. Reorder points use average lead time and a 95% service level.")
+        if len(inv_metrics) < df["product_id"].nunique():
+            st.info("Products with missing stock or lead-time values in their latest snapshots are excluded.")
+        if frequency != "D":
+            st.caption("Daily demand and variability are estimated from the selected reporting period.")
     st.markdown("---")
 
     # ── Status summary ─────────────────────────────────────────────────────────
@@ -70,10 +82,10 @@ def render(df, inv_metrics):
     # ── Reorder alerts ─────────────────────────────────────────────────────────
     if not risky.empty:
         st.markdown("### 🔴 Reorder Recommendations")
-        for _, row in risky.iterrows():
+        for _, row in risky.nlargest(20, "stock_gap").iterrows():
             st.markdown(f"""
 <div class="alert-card">
-<b>⚠️ {row.product_id}</b> — Current Stock: <b>{row.current_stock:.0f}</b> | 
+<b>⚠️ {escape(str(row.product_id))}</b> — Current Stock: <b>{row.current_stock:.0f}</b> |
 Reorder Point: <b>{row.reorder_point:.0f}</b> | 
 Shortfall: <b>{max(row.stock_gap, 0):.0f} units</b><br>
 Suggest ordering at least <b>{int(row.safety_stock + row.avg_daily_demand * row.lead_time_days):.0f} units</b> to cover lead time + safety stock.

@@ -1,7 +1,8 @@
 import os
 import sys
-from functools import partial
+from functools import cached_property
 
+import pandas as pd
 import streamlit as st
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -10,15 +11,16 @@ from views import (
     anomalies,
     assistant,
     dashboard,
+    dataset_upload,
     forecasting,
     inventory,
     report,
     segmentation,
     simulator,
 )
-from src.data_loader import load_data, get_summary_stats
+from src.data_loader import get_summary_stats
 from src.inventory_optimizer import compute_inventory_metrics
-from src.forecasting import train_and_evaluate, forecast_future
+from src.forecasting import FORECAST_PERIODS, PERIOD_NAMES, forecast_future, train_and_evaluate
 from src.clustering import segment_products
 from src.anomaly_detection import detect_anomalies
 
@@ -59,74 +61,134 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
-# ── Load & cache all data ──────────────────────────────────────────────────────
-@st.cache_resource(show_spinner="Training models…")
-def get_all_models(df):
-    return train_and_evaluate(df)
+class WarehouseAnalysis:
+    def __init__(self, df, frequency, is_demo):
+        self.df = df
+        self.frequency = frequency
+        self.is_demo = is_demo
+
+    @cached_property
+    def stats(self):
+        return get_summary_stats(self.df)
+
+    @cached_property
+    def inventory(self):
+        return compute_inventory_metrics(self.df, frequency=self.frequency, simulated=self.is_demo)
+
+    @cached_property
+    def anomalies(self):
+        return detect_anomalies(self.df)
+
+    @cached_property
+    def segments(self):
+        return segment_products(self.df)
+
+    @cached_property
+    def forecast(self):
+        with st.spinner("Training forecast models…"):
+            results, models, best_model, features = train_and_evaluate(self.df)
+            future = forecast_future(
+                models, best_model, self.df, features,
+                days_ahead=FORECAST_PERIODS[self.frequency], frequency=self.frequency,
+            )
+        return results, best_model, future
 
 
-df = load_data()
-stats = get_summary_stats(df)
-inv_metrics = compute_inventory_metrics(df)
-anomaly_df = detect_anomalies(df)
-segments = segment_products(df)
-forecast_results, trained_models, best_model_name, feature_cols = get_all_models(df)
-future_df = forecast_future(trained_models, best_model_name, df, feature_cols, days_ahead=30)
+def render_dashboard():
+    dashboard.render(df, analysis.stats, analysis.anomalies, frequency=frequency)
 
-# Store in session for pages
-st.session_state["df"] = df
-st.session_state["stats"] = stats
-st.session_state["inv_metrics"] = inv_metrics
-st.session_state["anomaly_df"] = anomaly_df
-st.session_state["segments"] = segments
-st.session_state["forecast_results"] = forecast_results
-st.session_state["trained_models"] = trained_models
-st.session_state["best_model_name"] = best_model_name
-st.session_state["feature_cols"] = feature_cols
-st.session_state["future_df"] = future_df
+
+def render_inventory():
+    inventory.render(df, analysis.inventory, simulated=is_demo, frequency=frequency)
+
+
+def render_forecasting():
+    forecasting.render(df, *analysis.forecast, frequency=frequency)
+
+
+def render_segmentation():
+    segmentation.render(df, analysis.segments)
+
+
+def render_anomalies():
+    anomalies.render(analysis.anomalies)
+
+
+def render_simulator():
+    simulator.render(df, analysis.inventory)
+
+
+def render_assistant():
+    assistant.render(
+        df, analysis.inventory, analysis.forecast[0], analysis.anomalies, analysis.segments,
+        simulated=is_demo,
+    )
+
+
+def render_report():
+    report.render(
+        df, analysis.stats, analysis.inventory, analysis.forecast[0], analysis.anomalies, analysis.segments,
+        frequency=frequency, dataset_name=dataset_name, simulated=is_demo,
+    )
+
+
+df, dataset_name, frequency, dataset_id = dataset_upload.select_dataset()
+is_demo = dataset_id == "demo"
+if st.session_state.get("warehouse_dataset_id") != dataset_id:
+    st.session_state["warehouse_dataset_id"] = dataset_id
+    st.session_state["warehouse_analysis"] = WarehouseAnalysis(df, frequency, is_demo)
+    st.session_state.pop("chat_history", None)
+    st.session_state.pop("pending_question", None)
+analysis = st.session_state["warehouse_analysis"]
 
 # ── Sidebar navigation ─────────────────────────────────────────────────────────
 page = st.navigation({
     "🏭 Warehouse Intel": [
         st.Page(
-            partial(dashboard.render, df, stats, anomaly_df),
+            render_dashboard,
             title="Dashboard", icon="📊", default=True,
         ),
         st.Page(
-            partial(inventory.render, df, inv_metrics),
+            render_inventory,
             title="Inventory Optimization", icon="📦", url_path="inventory",
         ),
         st.Page(
-            partial(forecasting.render, df, forecast_results, best_model_name, future_df),
+            render_forecasting,
             title="Demand Forecasting", icon="📈", url_path="forecasting",
         ),
         st.Page(
-            partial(segmentation.render, df, segments),
+            render_segmentation,
             title="Product Segmentation", icon="🔵", url_path="segmentation",
         ),
         st.Page(
-            partial(anomalies.render, anomaly_df),
+            render_anomalies,
             title="Anomaly Detection", icon="🚨", url_path="anomalies",
         ),
         st.Page(
-            partial(simulator.render, df, inv_metrics),
+            render_simulator,
             title="What-If Simulator", icon="⚙️", url_path="simulator",
         ),
         st.Page(
-            partial(assistant.render, df, inv_metrics, forecast_results, anomaly_df, segments),
+            render_assistant,
             title="AI Assistant", icon="🤖", url_path="assistant",
         ),
         st.Page(
-            partial(report.render, df, stats, inv_metrics, forecast_results, anomaly_df, segments),
+            render_report,
             title="Executive Report", icon="📋", url_path="report",
         ),
     ],
 })
 
 first_date, last_date = df["date"].min(), df["date"].max()
+st.sidebar.text(f"Active dataset: {dataset_name}")
 st.sidebar.caption(
-    f"{len(df):,} records · {stats['total_products']} products · {stats['total_stores']} stores · "
+    f"{len(df):,} records · {analysis.stats['total_products']:,} products · {analysis.stats['total_stores']:,} locations · "
     f"{first_date:%Y-%m-%d} to {last_date:%Y-%m-%d}"
 )
-st.sidebar.caption("Simulated: Current Stock, Lead Time")
+if is_demo:
+    st.sidebar.caption("Demo stock and lead times are simulated.")
+else:
+    missing_periods = len(pd.date_range(first_date, last_date, freq=frequency)) - df["date"].nunique()
+    if missing_periods > 0:
+        st.sidebar.caption(f"{missing_periods:,} {PERIOD_NAMES[frequency]} have no records. Gaps are kept as missing.")
 page.run()

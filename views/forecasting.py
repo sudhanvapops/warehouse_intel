@@ -3,10 +3,22 @@ import plotly.express as px
 import plotly.graph_objects as go
 import pandas as pd
 
+from src.forecasting import FORECAST_PERIODS, MIN_FORECAST_PERIODS, PERIOD_NAMES
 
-def render(df, forecast_results, best_model_name, future_df):
+
+def render(df, forecast_results, best_model_name, future_df, *, frequency="D"):
     st.markdown("# 📈 Demand Forecasting")
-    st.markdown("The model with the lowest RMSE supplies the forecast.")
+    if not forecast_results:
+        st.info(f"Forecasting needs at least {MIN_FORECAST_PERIODS} distinct reporting periods in the selected dataset.")
+        return
+
+    st.markdown("The model with the lowest error on the most recent historical periods supplies the forecast.")
+    if all(col in df and df[col].notna().all() for col in ("price", "promotion")):
+        st.caption("The forecast holds the last recorded price and assumes no future promotions.")
+    elif "price" in df and df["price"].notna().all():
+        st.caption("The forecast holds the last recorded price.")
+    elif "promotion" in df and df["promotion"].notna().all():
+        st.caption("The forecast assumes no future promotions.")
     st.markdown("---")
 
     # ── Model comparison ───────────────────────────────────────────────────────
@@ -40,13 +52,18 @@ def render(df, forecast_results, best_model_name, future_df):
     fig_r2.update_layout(showlegend=False, paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e")
     col_b.plotly_chart(fig_r2, use_container_width=True)
 
-    # ── 30-Day Forecast ────────────────────────────────────────────────────────
-    st.markdown("### 🔮 30-Day Demand Forecast")
-    product_filter = st.selectbox("Filter by Product", ["All"] + sorted(future_df["product_id"].unique().tolist()))
+    st.markdown(f"### 🔮 Forecast for the Next {FORECAST_PERIODS[frequency]} {PERIOD_NAMES[frequency].title()}")
+    products = sorted(future_df["product_id"].unique())
+    product_filter = None
+    if len(products) > 1:
+        product_filter = st.selectbox(
+            "Filter by Product", [None, *products],
+            format_func=lambda product: "All products" if product is None else product,
+        )
 
     historical_data = df
     forecast_data = future_df
-    if product_filter != "All":
+    if product_filter is not None:
         historical_data = df[df["product_id"] == product_filter]
         forecast_data = future_df[future_df["product_id"] == product_filter]
 
@@ -64,7 +81,7 @@ def render(df, forecast_results, best_model_name, future_df):
         line=dict(color="#ff6b6b", width=2, dash="dash"),
     ))
     fig_fc.update_layout(
-        title=f"Demand Forecast — {product_filter}",
+        title="Demand Forecast",
         template="plotly_dark",
         paper_bgcolor="#1a1f2e", plot_bgcolor="#1a1f2e",
         legend=dict(orientation="h", y=1.1),
@@ -73,5 +90,5 @@ def render(df, forecast_results, best_model_name, future_df):
 
     # ── Forecast table ─────────────────────────────────────────────────────────
     with st.expander("📄 View Forecast Data"):
-        table = future_df[["date", "store_id", "product_id", "predicted_demand"]]
+        table = forecast_data[["date", "store_id", "product_id", "predicted_demand"]]
         st.dataframe(table.round({"predicted_demand": 1}), use_container_width=True)

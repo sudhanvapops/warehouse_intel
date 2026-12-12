@@ -1,7 +1,7 @@
+from html import escape
+
 import streamlit as st
 import plotly.express as px
-import plotly.graph_objects as go
-import pandas as pd
 
 
 SEG_COLORS = {"Fast Moving": "#51cf66", "Medium Moving": "#ffd43b", "Slow Moving": "#ff6b6b"}
@@ -10,14 +10,20 @@ SEG_ICONS  = {"Fast Moving": "🚀", "Medium Moving": "📦", "Slow Moving": "�
 
 def render(df, segments):
     st.markdown("# 🔵 Product Segmentation")
-    st.markdown("K-Means clustering (k=3) groups products by demand velocity. Segments drive replenishment strategy.")
+    if segments.empty:
+        st.info("Map a product column with at least two products to compare demand patterns.")
+        return
+
+    st.markdown(f"K-Means groups products into {segments['segment'].nunique()} demand segments.")
     st.markdown("---")
 
     # ── Summary cards ──────────────────────────────────────────────────────────
     cols = st.columns(3)
     for i, seg in enumerate(["Fast Moving", "Medium Moving", "Slow Moving"]):
         subset = segments[segments["segment"] == seg]
-        prods = ", ".join(subset["product_id"].tolist()) if not subset.empty else "—"
+        prods = ", ".join(escape(str(product)) for product in subset["product_id"].head(5)) or "—"
+        if len(subset) > 5:
+            prods += f" · +{len(subset) - 5:,} more"
         cols[i].markdown(f"""
 <div class="metric-card">
 <h3>{SEG_ICONS.get(seg,'')}</h3>
@@ -28,11 +34,15 @@ def render(df, segments):
     st.markdown("<br>", unsafe_allow_html=True)
 
     # ── Scatter plot ───────────────────────────────────────────────────────────
+    chart_rows = segments.sort_values("total_demand", ascending=False).groupby("segment", sort=False).head(20)
+    if len(chart_rows) < len(segments):
+        st.caption("Charts show up to 20 products per segment. The table includes every product.")
+    optional = [col for col in ("avg_price", "promotion_rate") if col in segments]
     fig_scatter = px.scatter(
-        segments,
+        chart_rows,
         x="avg_demand", y="total_demand",
         size="demand_std", color="segment",
-        hover_data=["product_id", "avg_price", "promotion_rate"],
+        hover_data=["product_id", *optional],
         text="product_id",
         title="Product Segments: Avg Demand vs Total Demand (bubble = variability)",
         color_discrete_map=SEG_COLORS,
@@ -46,7 +56,7 @@ def render(df, segments):
     col_a, col_b = st.columns(2)
 
     fig_bar = px.bar(
-        segments.sort_values("total_demand", ascending=False),
+        chart_rows.sort_values("total_demand", ascending=False),
         x="product_id", y="total_demand", color="segment",
         title="Total Demand by Product & Segment",
         color_discrete_map=SEG_COLORS,
@@ -56,7 +66,7 @@ def render(df, segments):
     col_a.plotly_chart(fig_bar, use_container_width=True)
 
     fig_std = px.bar(
-        segments.sort_values("demand_std", ascending=False),
+        chart_rows.sort_values("demand_std", ascending=False),
         x="product_id", y="demand_std", color="segment",
         title="Demand Variability (Std Dev) by Product",
         color_discrete_map=SEG_COLORS,
@@ -73,8 +83,9 @@ def render(df, segments):
         "Slow Moving": "Low demand velocity. Risk of overstock. Consider promotions or bundling to accelerate sell-through.",
     }
     for seg, text in interp.items():
-        st.markdown(f"**{SEG_ICONS[seg]} {seg}:** {text}")
+        if segments["segment"].eq(seg).any():
+            st.markdown(f"**{SEG_ICONS[seg]} {seg}:** {text}")
 
     st.markdown("---")
-    st.dataframe(segments[["product_id","segment","total_demand","avg_demand","demand_std","avg_price","promotion_rate"]].round(2),
+    st.dataframe(segments[["product_id", "segment", "total_demand", "avg_demand", "demand_std", *optional]].round(2),
                  use_container_width=True, hide_index=True)

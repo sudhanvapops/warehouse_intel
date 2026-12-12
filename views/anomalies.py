@@ -1,7 +1,8 @@
+from html import escape
+
 import streamlit as st
 import plotly.express as px
 import plotly.graph_objects as go
-import pandas as pd
 
 
 TYPE_COLORS = {
@@ -14,10 +15,14 @@ TYPE_COLORS = {
 
 def render(anomaly_df):
     st.markdown("# 🚨 Anomaly Detection")
-    st.markdown("Isolation Forest detects statistical outliers in demand, price, and promotion behavior.")
+    total = len(anomaly_df)
+    if total < 5:
+        st.info("Anomaly detection needs at least five records.")
+        return
+
+    st.markdown("Isolation Forest looks for unusual demand and can use mapped price and promotion data.")
     st.markdown("---")
 
-    total = len(anomaly_df)
     n_anom = anomaly_df["is_anomaly"].sum()
 
     c1, c2, c3, c4 = st.columns(4)
@@ -30,6 +35,10 @@ def render(anomaly_df):
 
     # ── Type breakdown ─────────────────────────────────────────────────────────
     anom_only = anomaly_df[anomaly_df["is_anomaly"]]
+    if anom_only.empty:
+        st.info("No unusual records were detected.")
+        return
+
     type_counts = anom_only["anomaly_type"].value_counts().reset_index()
     type_counts.columns = ["Type", "Count"]
 
@@ -45,6 +54,9 @@ def render(anomaly_df):
 
     # ── Demand timeline with anomalies ─────────────────────────────────────────
     normal = anomaly_df[~anomaly_df["is_anomaly"]]
+    if len(normal) > 10_000 or len(anom_only) > 10_000:
+        col_b.caption("The timeline samples large datasets. The table below includes all detected anomalies.")
+    normal = normal.sample(n=min(len(normal), 10_000), random_state=42)
     fig_line = go.Figure()
     fig_line.add_trace(go.Scatter(
         x=normal["date"], y=normal["demand"],
@@ -56,6 +68,7 @@ def render(anomaly_df):
             continue
         subset = anom_only[anom_only["anomaly_type"] == atype]
         if not subset.empty:
+            subset = subset.sample(n=min(len(subset), 3_000), random_state=42)
             fig_line.add_trace(go.Scatter(
                 x=subset["date"], y=subset["demand"],
                 mode="markers", name=atype,
@@ -71,7 +84,9 @@ def render(anomaly_df):
 
     # ── By product ─────────────────────────────────────────────────────────────
     st.markdown("### Anomalies by Product")
-    by_prod = anom_only.groupby(["product_id","anomaly_type"]).size().reset_index(name="count")
+    top_products = anom_only["product_id"].value_counts().head(20).index
+    by_prod = anom_only[anom_only["product_id"].isin(top_products)]
+    by_prod = by_prod.groupby(["product_id", "anomaly_type"]).size().reset_index(name="count")
     fig_prod = px.bar(by_prod, x="product_id", y="count", color="anomaly_type",
                       title="Anomaly Count by Product and Type",
                       color_discrete_map={k: v for k, v in TYPE_COLORS.items() if k != "Normal"},
@@ -86,9 +101,10 @@ def render(anomaly_df):
         color = TYPE_COLORS.get(row.anomaly_type, "#888")
         st.markdown(f"""
 <div style="border-left:4px solid {color}; background:#1a1a2e; border-radius:6px; padding:10px 14px; margin:4px 0">
-<b>{row.anomaly_type}</b> · {row.product_id} @ {row.store_id} · {str(row.date)[:10]} · Demand: <b>{row.demand}</b> · Price: {row.price:.2f} · Promo: {'Yes' if row.promotion else 'No'}
+<b>{row.anomaly_type}</b> · {escape(str(row.product_id))} @ {escape(str(row.store_id))} · {str(row.date)[:10]} · Demand: <b>{row.demand:g}</b>
 </div>""", unsafe_allow_html=True)
 
     with st.expander("📄 Full Anomaly Dataset"):
-        st.dataframe(anom_only[["date","store_id","product_id","demand","price","promotion","anomaly_type"]].sort_values("date", ascending=False),
+        optional = [col for col in ("price", "promotion") if col in anom_only]
+        st.dataframe(anom_only[["date", "store_id", "product_id", "demand", *optional, "anomaly_type"]].sort_values("date", ascending=False),
                      use_container_width=True)

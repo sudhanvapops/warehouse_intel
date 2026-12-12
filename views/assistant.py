@@ -1,6 +1,14 @@
 import streamlit as st
 
-from src.ai_assistant import ask_gemini, build_context, get_gemini_api_key, rule_based_answer
+from src.ai_assistant import (
+    MAX_QUESTION_LENGTH,
+    OUT_OF_SCOPE,
+    ask_gemini,
+    build_context,
+    get_gemini_api_key,
+    is_warehouse_question,
+    rule_based_answer,
+)
 
 
 EXAMPLE_QUESTIONS = [
@@ -13,11 +21,11 @@ EXAMPLE_QUESTIONS = [
 ]
 
 
-def render(df, inv_metrics, forecast_results, anomaly_df, segments):
+def render(df, inv_metrics, forecast_results, anomaly_df, segments, *, simulated=False):
     st.markdown("# 🤖 AI Inventory Assistant")
     api_key = get_gemini_api_key()
     if api_key:
-        st.caption("Gemini is enabled for inventory questions.")
+        st.caption("Ask Gemini about the selected warehouse dataset.")
     else:
         st.caption("Using local inventory rules. Enable Gemini with GEMINI_API_KEY in the server's .env file.")
 
@@ -35,24 +43,28 @@ def render(df, inv_metrics, forecast_results, anomaly_df, segments):
     st.markdown("---")
 
     # ── Chat interface ─────────────────────────────────────────────────────────
-    user_input = st.chat_input("Ask about inventory, demand, reorders, anomalies…")
+    user_input = st.chat_input(
+        "Ask about inventory, demand, reorders, anomalies…", max_chars=MAX_QUESTION_LENGTH
+    )
 
     if "pending_question" in st.session_state:
         user_input = st.session_state.pop("pending_question")
 
-    if user_input:
+    if user_input and (user_input := user_input.strip()):
         st.session_state.chat_history.append({"role": "user", "content": user_input})
 
         answer = None
-        if api_key:
-            context = build_context(df, inv_metrics, forecast_results, anomaly_df, segments)
+        if not is_warehouse_question(user_input, df["product_id"].unique()):
+            answer = OUT_OF_SCOPE
+        elif api_key:
+            context = build_context(df, inv_metrics, forecast_results, anomaly_df, segments, user_input, simulated=simulated)
             with st.spinner("Gemini is preparing a response…"):
                 answer = ask_gemini(user_input, context, api_key)
             if not answer:
                 st.warning("Gemini couldn't answer this question. Using local inventory rules.")
 
         if not answer:
-            answer = rule_based_answer(user_input, inv_metrics, anomaly_df, df, segments)
+            answer = rule_based_answer(user_input, inv_metrics, anomaly_df, df, segments, forecast_results)
 
         st.session_state.chat_history.append({"role": "assistant", "content": answer})
 

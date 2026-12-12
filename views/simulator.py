@@ -1,3 +1,5 @@
+from html import escape
+
 import streamlit as st
 import plotly.graph_objects as go
 import pandas as pd
@@ -8,6 +10,10 @@ from src.inventory_optimizer import apply_whatif
 
 def render(df, inv_metrics):
     st.markdown("# ⚙️ What-If Simulator")
+    if inv_metrics.empty:
+        st.info("Map stock on hand and lead time in days to simulate changes to reorder points.")
+        return
+
     st.markdown("Adjust business parameters and instantly see the impact on safety stock and reorder points.")
     st.markdown("---")
 
@@ -17,8 +23,9 @@ def render(df, inv_metrics):
         st.markdown("### 🎛️ Simulation Controls")
         demand_increase = st.slider("📈 Demand Increase (%)", min_value=0, max_value=100, value=0, step=5,
                                     help="Simulate % increase in average daily demand")
-        new_lead_time = st.slider("🚚 Supplier Lead Time (days)", min_value=1, max_value=30,
-                                   value=int(inv_metrics["lead_time_days"].mean()),
+        current_lead_time = max(0, round(inv_metrics["lead_time_days"].mean()))
+        new_lead_time = st.slider("🚚 Supplier Lead Time (days)", min_value=0, max_value=max(30, current_lead_time),
+                                   value=current_lead_time,
                                    help="Adjust expected delivery lead time")
         service_level = st.selectbox("🎯 Service Level", ["90% (Z=1.28)", "95% (Z=1.65)", "99% (Z=2.33)"],
                                       index=1)
@@ -73,9 +80,9 @@ def render(df, inv_metrics):
 
     # ── Alerts ────────────────────────────────────────────────────────────────
     st.markdown("### 🔔 Status After Simulation")
-    for _, row in simulated.iterrows():
+    for _, row in simulated.nlargest(20, "stock_gap").iterrows():
         color = "#ff4b4b" if "Reorder" in row.status else "#51cf66"
         st.markdown(f"""
 <div style="border-left:4px solid {color}; background:#1a1a2e; border-radius:6px; padding:10px 14px; margin:4px 0">
-<b>{row.product_id}</b> · Simulated Stock: {row.current_stock:.0f} · Simulated ROP: {row.reorder_point:.0f} · <b>{row.status}</b>
+<b>{escape(str(row.product_id))}</b> · Current Stock: {row.current_stock:.0f} · Simulated ROP: {row.reorder_point:.0f} · <b>{row.status}</b>
 </div>""", unsafe_allow_html=True)
