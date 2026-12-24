@@ -17,7 +17,7 @@ pip install -r requirements.txt
 # 3. Run the app
 streamlit run app.py
 ```
-
+.\.venv\Scripts\Activate.ps1
 Open `http://localhost:8501` in your browser.
 
 ---
